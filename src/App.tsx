@@ -2,6 +2,8 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import { Loader2, Mic, Wand2, RotateCcw, Check } from "lucide-react";
 import { WaveformPlayer } from "./components/WaveformPlayer";
 import { SavedTakes } from "./components/SavedTakes";
+import { PWAInstallButton } from "./components/PWAInstallButton";
+import { OfflineIndicator } from "./components/OfflineIndicator";
 import {
   DEFAULT_CLEAN_SCRIPT,
   RAW_USER_SCRIPT,
@@ -280,8 +282,11 @@ export default function App() {
               Your TechXplain script is pre-loaded with clean punctuation and a male broadcast voice. Preview, direct pacing, and export a 24 kHz studio WAV file.
             </p>
           </div>
-          <div className="text-xs font-mono text-[#9ba3b0] tabular-nums whitespace-nowrap shrink-0">
-            {wordCount} words · ~{estSeconds}s est. · 24 kHz WAV
+          <div className="flex flex-wrap items-center gap-4 shrink-0">
+            <div className="text-xs font-mono text-[#9ba3b0] tabular-nums whitespace-nowrap">
+              {wordCount} words · ~{estSeconds}s est. · 24 kHz WAV
+            </div>
+            <PWAInstallButton />
           </div>
         </div>
 
@@ -587,6 +592,7 @@ export default function App() {
           <span>Exports 24 kHz mono uncompressed WAV</span>
         </div>
       </footer>
+      <OfflineIndicator />
     </div>
   );
 }
