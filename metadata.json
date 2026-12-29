@@ -1,0 +1,6 @@
+{
+  "name": "Kantho Studio",
+  "description": "Professional Bangla male voiceover studio powered by Gemini text-to-speech with script direction, real waveform playback, and WAV export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

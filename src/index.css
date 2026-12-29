@@ -1,0 +1,91 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Hind Siliguri", system-ui, sans-serif;
+  --font-bangla: "Hind Siliguri", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-studio-bg: #0e1013;
+  --color-studio-surface: #15181d;
+  --color-studio-elevated: #1c2027;
+  --color-studio-border: #262b34;
+  --color-studio-text: #f2f4f7;
+  --color-studio-muted: #9ba3b0;
+  --color-studio-amber: #f59e0b;
+  --color-studio-amber-hover: #fbbf24;
+}
+
+@layer base {
+  html {
+    background-color: #0e1013;
+    color: #f2f4f7;
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    color-scheme: dark;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: #0e1013;
+    color: #f2f4f7;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button,
+  a,
+  select,
+  textarea,
+  input {
+    outline-color: #f59e0b;
+  }
+
+  ::selection {
+    background-color: rgba(245, 158, 11, 0.28);
+    color: #f2f4f7;
+  }
+}
+
+.font-bangla {
+  font-family: var(--font-bangla);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle custom scrollbars for dark studio editor */
+textarea::-webkit-scrollbar,
+.studio-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+textarea::-webkit-scrollbar-track,
+.studio-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+textarea::-webkit-scrollbar-thumb,
+.studio-scroll::-webkit-scrollbar-thumb {
+  background: #2b313c;
+  border-radius: 4px;
+}
+
+textarea::-webkit-scrollbar-thumb:hover,
+.studio-scroll::-webkit-scrollbar-thumb:hover {
+  background: #3a4250;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
