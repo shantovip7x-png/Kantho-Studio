@@ -50,70 +50,102 @@ export function savePreferences(prefs: StudioPreferences): void {
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: "id" });
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    try {
+      const request = indexedDB.open(DB_NAME, DB_VERSION);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          db.createObjectStore(STORE_NAME, { keyPath: "id" });
+        }
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error ?? new Error("IndexedDB unavailable."));
+      request.onblocked = () => reject(new Error("IndexedDB open was blocked."));
+    } catch (error) {
+      reject(error);
+    }
   });
 }
 
 export async function listSavedTakes(): Promise<SavedTake[]> {
+  let db: IDBDatabase | undefined;
   try {
-    const db = await openDb();
+    db = await openDb();
+    const currentDb = db;
     return await new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readonly");
-      const store = tx.objectStore(STORE_NAME);
-      const req = store.getAll();
+      const tx = currentDb.transaction(STORE_NAME, "readonly");
+      const req = tx.objectStore(STORE_NAME).getAll();
       req.onsuccess = () => {
         const items = (req.result as SavedTake[]) || [];
         items.sort((a, b) => b.createdAt - a.createdAt);
         resolve(items);
       };
-      req.onerror = () => reject(req.error);
+      req.onerror = () => reject(req.error ?? new Error("Could not read saved takes."));
+      tx.onerror = () => reject(tx.error ?? new Error("Could not read saved takes."));
     });
-  } catch {
-    return [];
+  } catch (error) {
+    throw new Error("Could not read saved takes from IndexedDB.", { cause: error });
+  } finally {
+    db?.close();
   }
 }
 
 export async function persistTake(take: SavedTake): Promise<void> {
+  let db: IDBDatabase | undefined;
   try {
-    const db = await openDb();
-    const existing = await listSavedTakes();
+    db = await openDb();
+    const currentDb = db;
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
+      const tx = currentDb.transaction(STORE_NAME, "readwrite");
       const store = tx.objectStore(STORE_NAME);
-      store.put(take);
-      // Trim oldest entries beyond cap to keep browser storage tidy
-      const toDelete = existing.slice(MAX_SAVED_TAKES - 1);
-      for (const old of toDelete) {
-        if (old.id !== take.id) {
-          store.delete(old.id);
-        }
-      }
+      const getAll = store.getAll();
+
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error ?? new Error("Could not save take."));
+      tx.onabort = () => reject(tx.error ?? new Error("Could not save take."));
+
+      getAll.onerror = () => reject(getAll.error ?? new Error("Could not read saved takes."));
+      getAll.onsuccess = () => {
+        const items = (getAll.result as SavedTake[]) || [];
+        const withTake = new Map(items.map((item) => [item.id, item]));
+        withTake.set(take.id, take);
+
+        const newest = [...withTake.values()]
+          .sort((a, b) => b.createdAt - a.createdAt)
+          .slice(0, MAX_SAVED_TAKES);
+
+        store.put(take);
+        const keptIds = new Set(newest.map((item) => item.id));
+        for (const item of withTake.values()) {
+          if (!keptIds.has(item.id)) {
+            store.delete(item.id);
+          }
+        }
+      };
     });
-  } catch {
-    // Non-fatal if IndexedDB is unavailable in private mode
+  } catch (error) {
+    throw new Error("Could not save take to IndexedDB.", { cause: error });
+  } finally {
+    db?.close();
   }
 }
 
 export async function removeTake(id: string): Promise<void> {
+  let db: IDBDatabase | undefined;
   try {
-    const db = await openDb();
+    db = await openDb();
+    const currentDb = db;
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
-      tx.objectStore(STORE_NAME).delete(id);
+      const tx = currentDb.transaction(STORE_NAME, "readwrite");
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error ?? new Error("Could not delete take."));
+      tx.onabort = () => reject(tx.error ?? new Error("Could not delete take."));
+      const request = tx.objectStore(STORE_NAME).delete(id);
+      request.onerror = () => reject(request.error ?? new Error("Could not delete take."));
     });
-  } catch {
-    // Non-fatal
+  } catch (error) {
+    throw new Error("Could not delete take from IndexedDB.", { cause: error });
+  } finally {
+    db?.close();
   }
 }
