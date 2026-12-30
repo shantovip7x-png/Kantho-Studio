@@ -1,0 +1,160 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { test } from "node:test";
+import { createApiApp } from "../src/server/api.ts";
+
+async function withApi(dependencies, run) {
+  const server = createApiApp({
+    generateVoiceover: async () => ({ audioBase64: "YXVkaW8=", durationSec: 1.25 }),
+    polishScript: async (text) => text,
+    hasApiKey: true,
+    onError: () => {},
+    ...dependencies,
+  }).listen(0);
+
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address !== "string");
+
+  try {
+    await run(`http://127.0.0.1:${address.port}`);
+  } finally {
+    server.close();
+    await once(server, "close");
+  }
+}
+
+async function postJson(origin, path, body) {
+  return fetch(`${origin}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+test("TTS endpoint rejects blank and oversized scripts before calling Gemini", async () => {
+  let generateCalls = 0;
+  await withApi(
+    { generateVoiceover: async () => {
+      generateCalls += 1;
+      return { audioBase64: "YXVkaW8=", durationSec: null };
+    } },
+    async (origin) => {
+      const blank = await postJson(origin, "/api/tts/generate", { text: "  " });
+      assert.equal(blank.status, 400);
+      assert.match((await blank.json()).error, /enter a Bangla script/);
+
+      const oversized = await postJson(origin, "/api/tts/generate", { text: "x".repeat(4001) });
+      assert.equal(oversized.status, 400);
+      assert.match((await oversized.json()).error, /under 4,000 characters/);
+      assert.equal(generateCalls, 0);
+    }
+  );
+});
+
+test("TTS endpoint applies safe defaults and returns generated audio metadata", async () => {
+  let request;
+  await withApi(
+    {
+      generateVoiceover: async (input) => {
+        request = input;
+        return {
+          audioBase64: "YXVkaW8=",
+          mimeType: "audio/wav",
+          byteLength: 5,
+          sampleRate: 24000,
+          durationSec: 1.25,
+        };
+      },
+    },
+    async (origin) => {
+      const response = await postJson(origin, "/api/tts/generate", {
+        text: "  বাংলা script  ",
+        voice: "unknown",
+        model: "unknown",
+        language: "unknown",
+        style: ` ${"s".repeat(450)} `,
+      });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), {
+        audioBase64: "YXVkaW8=",
+        mimeType: "audio/wav",
+        byteLength: 5,
+        sampleRate: 24000,
+        durationSec: 1.25,
+        voice: "Charon",
+        model: "gemini-3.8-flash-lite-tts",
+        language: "bn-BD",
+      });
+      assert.equal(request.text, "বাংলা script");
+      assert.equal(request.voice, "Charon");
+      assert.equal(request.language, "bn-BD");
+      assert.equal(request.model, "gemini-3.8-flash-lite-tts");
+      assert.equal(request.style.length, 400);
+    }
+  );
+});
+
+test("polish endpoint validates input and returns polished script", async () => {
+  let polishedInput;
+  await withApi(
+    {
+      polishScript: async (text) => {
+        polishedInput = text;
+        return text === "raw text" ? "পরিষ্কার স্ক্রিপ্ট" : "";
+      },
+    },
+    async (origin) => {
+      const blank = await postJson(origin, "/api/script/polish", { text: " " });
+      assert.equal(blank.status, 400);
+
+      const oversized = await postJson(origin, "/api/script/polish", { text: "x".repeat(4001) });
+      assert.equal(oversized.status, 400);
+
+      const response = await postJson(origin, "/api/script/polish", { text: "  raw text  " });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { polishedText: "পরিষ্কার স্ক্রিপ্ট" });
+      assert.equal(polishedInput, "raw text");
+
+      const emptyResponse = await postJson(origin, "/api/script/polish", { text: "বাংলা" });
+      assert.equal(emptyResponse.status, 502);
+      assert.match((await emptyResponse.json()).error, /empty response/);
+    }
+  );
+});
+
+test("API maps quota errors and missing audio into stable error responses", async () => {
+  await withApi(
+    { generateVoiceover: async () => {
+      throw Object.assign(new Error("RESOURCE_EXHAUSTED"), { status: 429 });
+    } },
+    async (origin) => {
+      const response = await postJson(origin, "/api/tts/generate", { text: "বাংলা" });
+      assert.equal(response.status, 429);
+      assert.match((await response.json()).error, /quota reached/);
+    }
+  );
+
+  await withApi(
+    { generateVoiceover: async () => ({ durationSec: null }) },
+    async (origin) => {
+      const response = await postJson(origin, "/api/tts/generate", { text: "বাংলা" });
+      assert.equal(response.status, 502);
+      assert.match((await response.json()).error, /returned no audio data/);
+    }
+  );
+
+  await withApi(
+    {
+      hasApiKey: false,
+      polishScript: async () => {
+        throw new Error("Missing key");
+      },
+    },
+    async (origin) => {
+      const response = await postJson(origin, "/api/script/polish", { text: "বাংলা" });
+      assert.equal(response.status, 500);
+      assert.match((await response.json()).error, /API key is not configured/);
+    }
+  );
+});
