@@ -38,15 +38,22 @@ function formatApiError(err: unknown, hasApiKey: boolean): { status: number; mes
 
   if (!hasApiKey) {
     return {
-      status: 500,
-      message: "Gemini API key is not configured. Please check your key in Settings > Secrets.",
+      status: 503,
+      message: "Gemini API key is not configured on the server.",
     };
   }
 
   if (status === 403 || rawMsg.includes("PERMISSION_DENIED") || rawMsg.includes("API_KEY_INVALID")) {
     return {
       status: 403,
-      message: "API key permission error. Please verify your Gemini API key in Settings > Secrets.",
+      message: "Gemini API key is invalid or lacks permission.",
+    };
+  }
+
+  if (status === 401 || rawMsg.includes("UNAUTHENTICATED")) {
+    return {
+      status: 401,
+      message: "Gemini API authentication failed. Verify the server API key.",
     };
   }
 
@@ -65,29 +72,56 @@ function formatApiError(err: unknown, hasApiKey: boolean): { status: number; mes
   }
 
   return {
-    status: status >= 400 && status < 600 ? status : 500,
-    message: rawMsg.length > 260 ? `${rawMsg.slice(0, 260)}...` : rawMsg,
+    status: status >= 500 && status < 600 ? 502 : 500,
+    message: "Gemini upstream request failed. Please try again.",
   };
 }
 
 export function createApiApp(dependencies: ApiDependencies) {
   const app = express();
   app.use(express.json({ limit: "2mb" }));
+  app.use((err: unknown, _req: Request, res: Response, next: (error?: unknown) => void) => {
+    if (err && typeof err === "object" && "type" in err && err.type === "entity.parse.failed") {
+      res.status(400).json({ error: "Request body must be valid JSON." });
+      return;
+    }
+    if (err && typeof err === "object" && "type" in err && err.type === "entity.too.large") {
+      res.status(413).json({ error: "Request body is too large." });
+      return;
+    }
+    next(err);
+  });
 
   app.post("/api/tts/generate", async (req: Request, res: Response) => {
     try {
       const body = getBody(req);
       const text = typeof body.text === "string" ? body.text.trim() : "";
-      const voice =
-        typeof body.voice === "string" && ALLOWED_VOICES.has(body.voice) ? body.voice : "Charon";
+      const voice = typeof body.voice === "string" ? body.voice : "Charon";
       const model =
-        typeof body.model === "string" && ALLOWED_MODELS.has(body.model)
-          ? body.model
-          : "gemini-3.8-flash-lite-tts";
-      const language =
-        typeof body.language === "string" && ALLOWED_LANGUAGES.has(body.language)
-          ? body.language
-          : "bn-BD";
+        typeof body.model === "string" ? body.model : "gemini-3.8-flash-lite-tts";
+      const language = typeof body.language === "string" ? body.language : "bn-BD";
+
+      if (
+        body.voice !== undefined &&
+        (typeof body.voice !== "string" || !ALLOWED_VOICES.has(body.voice))
+      ) {
+        res.status(400).json({ error: "Invalid voice selection." });
+        return;
+      }
+      if (
+        body.model !== undefined &&
+        (typeof body.model !== "string" || !ALLOWED_MODELS.has(body.model))
+      ) {
+        res.status(400).json({ error: "Invalid TTS model." });
+        return;
+      }
+      if (
+        body.language !== undefined &&
+        (typeof body.language !== "string" || !ALLOWED_LANGUAGES.has(body.language))
+      ) {
+        res.status(400).json({ error: "Invalid language selection." });
+        return;
+      }
       const style =
         typeof body.style === "string" && body.style.trim().length > 0
           ? body.style.trim().slice(0, 400)
