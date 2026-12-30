@@ -4,7 +4,7 @@ import type { VoiceGenerationRequest } from "./src/server/api";
 import { createApiApp } from "./src/server/api";
 import path from "path";
 import fs from "fs";
-import { fileURLToPath } from "url";
+import { fileURLToPath, pathToFileURL } from "url";
 import { GoogleGenAI } from "@google/genai";
 
 dotenv.config({ path: ".env.local" });
@@ -13,29 +13,22 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.PORT || 3000);
-const isProduction = process.env.NODE_ENV === "production";
+export function validateGeminiConfig(env: NodeJS.ProcessEnv = process.env) {
+  const apiKey = env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY is required.");
+  }
+  return apiKey;
+}
 
-// Shared client for text utilities (gemini-helium)
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: {
-    headers: {
-      "User-Agent": "aistudio-build",
-    },
-  },
-});
-
-// Dedicated v1beta client for Gemini 3.8 TTS models
-const audioAi = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  apiVersion: "v1beta",
-  httpOptions: {
-    headers: {
-      "User-Agent": "aistudio-build",
-    },
-  },
-});
+export function resolvePort(env: NodeJS.ProcessEnv = process.env) {
+  const rawPort = env.PORT?.trim() || "3000";
+  const port = Number(rawPort);
+  if (!/^\d+$/.test(rawPort) || !Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error("PORT must be an integer between 1 and 65535.");
+  }
+  return port;
+}
 
 function getWavDurationSeconds(buffer: Buffer): number | null {
   try {
@@ -78,7 +71,32 @@ async function withRetry<T>(fn: () => Promise<T>, attempts = 2): Promise<T> {
   throw lastError;
 }
 
-async function startServer() {
+export async function startServer() {
+  const apiKey = validateGeminiConfig();
+  const PORT = resolvePort();
+  const isProduction = process.env.NODE_ENV === "production";
+
+  // Shared client for text utilities (gemini-helium)
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        "User-Agent": "aistudio-build",
+      },
+    },
+  });
+
+  // Dedicated v1beta client for Gemini 3.8 TTS models
+  const audioAi = new GoogleGenAI({
+    apiKey,
+    apiVersion: "v1beta",
+    httpOptions: {
+      headers: {
+        "User-Agent": "aistudio-build",
+      },
+    },
+  });
+
   const app = createApiApp({
     hasApiKey: Boolean(process.env.GEMINI_API_KEY),
     generateVoiceover: async ({ text, voice, model, language, style }: VoiceGenerationRequest) => {
@@ -151,7 +169,12 @@ async function startServer() {
   });
 }
 
-startServer().catch((err) => {
-  console.error("Failed to start server:", err);
-  process.exit(1);
-});
+const isMain = process.argv[1] &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+if (isMain) {
+  startServer().catch((err) => {
+    console.error("Failed to start server:", err);
+    process.exit(1);
+  });
+}

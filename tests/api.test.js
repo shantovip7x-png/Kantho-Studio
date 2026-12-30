@@ -70,9 +70,9 @@ test("TTS endpoint applies safe defaults and returns generated audio metadata", 
     async (origin) => {
       const response = await postJson(origin, "/api/tts/generate", {
         text: "  বাংলা script  ",
-        voice: "unknown",
-        model: "unknown",
-        language: "unknown",
+        voice: "Fenrir",
+        model: "gemini-3.8-flash-tts",
+        language: "bn-IN",
         style: ` ${"s".repeat(450)} `,
       });
       assert.equal(response.status, 200);
@@ -82,14 +82,14 @@ test("TTS endpoint applies safe defaults and returns generated audio metadata", 
         byteLength: 5,
         sampleRate: 24000,
         durationSec: 1.25,
-        voice: "Charon",
-        model: "gemini-3.8-flash-lite-tts",
-        language: "bn-BD",
+        voice: "Fenrir",
+        model: "gemini-3.8-flash-tts",
+        language: "bn-IN",
       });
       assert.equal(request.text, "বাংলা script");
-      assert.equal(request.voice, "Charon");
-      assert.equal(request.language, "bn-BD");
-      assert.equal(request.model, "gemini-3.8-flash-lite-tts");
+      assert.equal(request.voice, "Fenrir");
+      assert.equal(request.language, "bn-IN");
+      assert.equal(request.model, "gemini-3.8-flash-tts");
       assert.equal(request.style.length, 400);
     }
   );
@@ -153,8 +153,76 @@ test("API maps quota errors and missing audio into stable error responses", asyn
     },
     async (origin) => {
       const response = await postJson(origin, "/api/script/polish", { text: "বাংলা" });
-      assert.equal(response.status, 500);
+      assert.equal(response.status, 503);
       assert.match((await response.json()).error, /API key is not configured/);
+    }
+  );
+});
+
+test("API rejects invalid TTS options and malformed JSON", async () => {
+  await withApi({}, async (origin) => {
+    const invalidVoice = await postJson(origin, "/api/tts/generate", {
+      text: "বাংলা",
+      voice: "Unknown",
+    });
+    assert.equal(invalidVoice.status, 400);
+    assert.match((await invalidVoice.json()).error, /Invalid voice/);
+
+    const invalidModel = await postJson(origin, "/api/tts/generate", {
+      text: "বাংলা",
+      model: ["invalid"],
+    });
+    assert.equal(invalidModel.status, 400);
+    assert.match((await invalidModel.json()).error, /Invalid TTS model/);
+
+    const malformed = await fetch(`${origin}/api/tts/generate`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{",
+    });
+    assert.equal(malformed.status, 400);
+    assert.match((await malformed.json()).error, /valid JSON/);
+  });
+});
+
+test("API distinguishes missing key, invalid auth, quota, and upstream failures", async () => {
+  await withApi(
+    {
+      hasApiKey: false,
+      generateVoiceover: async () => {
+        throw new Error("missing key");
+      },
+    },
+    async (origin) => {
+      const response = await postJson(origin, "/api/tts/generate", { text: "বাংলা" });
+      assert.equal(response.status, 503);
+      assert.match((await response.json()).error, /not configured/);
+    }
+  );
+
+  await withApi(
+    {
+      generateVoiceover: async () => {
+        throw Object.assign(new Error("UNAUTHENTICATED"), { status: 401 });
+      },
+    },
+    async (origin) => {
+      const response = await postJson(origin, "/api/tts/generate", { text: "বাংলা" });
+      assert.equal(response.status, 401);
+      assert.match((await response.json()).error, /authentication failed/);
+    }
+  );
+
+  await withApi(
+    {
+      generateVoiceover: async () => {
+        throw Object.assign(new Error("upstream unavailable"), { status: 503 });
+      },
+    },
+    async (origin) => {
+      const response = await postJson(origin, "/api/tts/generate", { text: "বাংলা" });
+      assert.equal(response.status, 502);
+      assert.match((await response.json()).error, /upstream request failed/);
     }
   );
 });
