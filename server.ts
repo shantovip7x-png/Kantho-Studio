@@ -1,9 +1,12 @@
-import "dotenv/config";
+import dotenv from "dotenv";
 import express, { type Request, type Response } from "express";
 import path from "path";
 import fs from "fs";
 import { fileURLToPath } from "url";
 import { GoogleGenAI } from "@google/genai";
+
+dotenv.config({ path: ".env.local" });
+dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
