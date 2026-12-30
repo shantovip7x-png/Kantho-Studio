@@ -207,14 +207,12 @@ export default function App() {
   }, []);
 
   const handleDeleteTake = async (id: string) => {
+    const nextActiveTake = takes.find((take) => take.id !== id) ?? null;
     await removeTake(id);
-    setTakes((prev) => {
-      const next = prev.filter((t) => t.id !== id);
-      if (activeTake?.id === id) {
-        setActiveTake(next[0] ?? null);
-      }
-      return next;
-    });
+    setTakes((prev) => prev.filter((take) => take.id !== id));
+    setActiveTake((current) =>
+      current?.id === id ? nextActiveTake : current
+    );
   };
 
   const handleSelectTake = (take: SavedTake) => {
