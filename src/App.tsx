@@ -72,13 +72,20 @@ export default function App() {
   // Load saved takes from IndexedDB on mount
   useEffect(() => {
     let mounted = true;
-    listSavedTakes().then((loaded) => {
-      if (!mounted) return;
-      setTakes(loaded);
-      if (loaded.length > 0) {
-        setActiveTake(loaded[0]);
-      }
-    });
+    listSavedTakes()
+      .then((loaded) => {
+        if (!mounted) return;
+        setTakes(loaded);
+        if (loaded.length > 0) {
+          setActiveTake(loaded[0]);
+        }
+      })
+      .catch((err) => {
+        if (!mounted) return;
+        setErrorMessage(
+          err instanceof Error ? err.message : "Could not load saved takes."
+        );
+      });
     return () => {
       mounted = false;
     };
@@ -150,8 +157,13 @@ export default function App() {
       };
 
       setActiveTake(newTake);
-      setTakes((prev) => [newTake, ...prev]);
-      await persistTake(newTake);
+      setTakes((prev) => [newTake, ...prev].slice(0, 20));
+      try {
+        await persistTake(newTake);
+      } catch (err) {
+        setTakes((prev) => prev.filter((take) => take.id !== newTake.id));
+        throw err;
+      }
     } catch (err) {
       setErrorMessage(
         err instanceof Error
@@ -208,11 +220,18 @@ export default function App() {
 
   const handleDeleteTake = async (id: string) => {
     const nextActiveTake = takes.find((take) => take.id !== id) ?? null;
-    await removeTake(id);
-    setTakes((prev) => prev.filter((take) => take.id !== id));
-    setActiveTake((current) =>
-      current?.id === id ? nextActiveTake : current
-    );
+    try {
+      await removeTake(id);
+      setTakes((prev) => prev.filter((take) => take.id !== id));
+      setActiveTake((current) =>
+        current?.id === id ? nextActiveTake : current
+      );
+      setErrorMessage(null);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Could not delete the saved take."
+      );
+    }
   };
 
   const handleSelectTake = (take: SavedTake) => {
